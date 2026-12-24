@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Environment variables (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+
+# Build outputs
+frontend/.next/
+frontend/out/
+frontend/dist/
+backend/dist/
+dist/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+*.tsbuildinfo
