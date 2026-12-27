@@ -15,6 +15,8 @@ import {
   Search,
   Sparkles,
   QrCode,
+  Archive,
+  BookmarkPlus,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -39,6 +41,7 @@ import {
   generateFormWithAi,
   publishFormRecord,
   removeFormRecord,
+  saveFormAsTemplateRecord,
   saveOrUpdateForm,
 } from '@/lib/api';
 import type { SavedFormRecord } from '@/types/forms';
@@ -111,6 +114,29 @@ export default function FormsPage() {
       setForms((prev) => prev.map((item) => (item.id === form.id ? pub : item)));
       toast.success(`Published "${form.name}".`);
     }
+  }
+
+  async function handleArchive(form: SavedFormRecord) {
+    const nextStatus: SavedFormRecord['status'] =
+      form.status === 'archived' ? 'draft' : 'archived';
+    const updated: SavedFormRecord = {
+      ...form,
+      status: nextStatus,
+      updated_at: new Date().toISOString(),
+    };
+    await saveOrUpdateForm(updated, true, tenant?.slug);
+    setForms((prev) => prev.map((item) => (item.id === form.id ? updated : item)));
+    toast.success(
+      nextStatus === 'archived' ? `Archived "${form.name}".` : `Restored "${form.name}" to draft.`
+    );
+  }
+
+  async function handleSaveAsTemplate(form: SavedFormRecord) {
+    await saveFormAsTemplateRecord(
+      { name: form.name, category: 'custom', formId: form.id, schema: form.schema },
+      tenant?.slug
+    );
+    toast.success(`Saved "${form.name}" as a workspace template.`);
   }
 
   async function handleDelete(form: SavedFormRecord) {
@@ -270,6 +296,7 @@ export default function FormsPage() {
             <option value="draft">Draft</option>
             <option value="published">Published</option>
             <option value="closed">Closed</option>
+            <option value="archived">Archived</option>
           </select>
 
           <select
@@ -415,6 +442,24 @@ export default function FormsPage() {
                             onClick={() => handleDuplicate(form)}
                           >
                             <Files className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="Save as template"
+                            onClick={() => handleSaveAsTemplate(form)}
+                          >
+                            <BookmarkPlus className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title={form.status === 'archived' ? 'Unarchive' : 'Archive'}
+                            onClick={() => handleArchive(form)}
+                          >
+                            <Archive className="h-3.5 w-3.5" />
                           </Button>
                           <Button
                             type="button"

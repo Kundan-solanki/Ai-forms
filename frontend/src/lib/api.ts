@@ -1,6 +1,7 @@
 import { apiFetch, getAccessToken } from '@/lib/authClient';
 import {
   addDemoEntry,
+  addDemoInvite,
   addDemoWebhook,
   buildDemoDashboardSummary,
   bulkStatusDemoEntries,
@@ -12,29 +13,40 @@ import {
   getDemoAbandonedDrafts,
   getDemoApiKeys,
   getDemoConnectors,
+  getDemoContacts,
   getDemoEntries,
   getDemoFormAnalytics,
   getDemoFormById,
   getDemoFormBySlug,
   getDemoFormVersions,
   getDemoForms,
+  getDemoTeamState,
+  getDemoTemplates,
   getDemoWebhooks,
   recordDemoAnalyticsEvent,
+  removeDemoInvite,
   revokeDemoApiKey,
   saveDemoConnectors,
+  saveDemoTemplate,
   snapshotDemoFormVersion,
   toggleDemoWebhook,
   updateDemoEntry,
+  upsertDemoContact,
   upsertDemoForm,
 } from '@/lib/demoStore';
 import type {
+  ActivityLogRecord,
   ApiKeyRecord,
+  ContactRecord,
   DraftRecord,
   EntryRecord,
   FormAnalyticsReport,
   FormConnectorsConfig,
   FormVersionRecord,
   SavedFormRecord,
+  TeamInviteRecord,
+  TeamMemberRecord,
+  TemplateRecord,
   Tenant,
   TenantUser,
   UploadedFileValue,
@@ -124,6 +136,7 @@ export async function saveOrUpdateForm(
             description: record.description,
             heroBgUrl: record.hero_bg_url,
             pageBgUrl: record.page_bg_url,
+            status: record.status,
             visibility: record.visibility,
             accessConfig: record.access_config,
             settings: record.schema?.settings || {},
@@ -229,9 +242,15 @@ export async function patchEntryRecord(
 ): Promise<void> {
   await tryApi(
     async () => {
+      const apiPatch = {
+        status: patch.status,
+        tags: patch.tags,
+        assigneeId: patch.assignee_id,
+        notes: patch.notes,
+      };
       const res = await apiFetch(
         `/entries/${id}`,
-        { method: 'PATCH', body: JSON.stringify(patch) },
+        { method: 'PATCH', body: JSON.stringify(apiPatch) },
         tenantSlug
       );
       if (!res.ok) throw new Error('Update failed');
@@ -762,5 +781,273 @@ export async function fetchAbandonedDrafts(
       return data.drafts;
     },
     () => getDemoAbandonedDrafts(formId)
+  );
+}
+
+export async function fetchContactsList(
+  search?: string,
+  tag?: string,
+  tenantSlug?: string
+): Promise<ContactRecord[]> {
+  return tryApi(
+    async () => {
+      const qs = new URLSearchParams();
+      if (search) qs.set('search', search);
+      if (tag && tag !== 'all') qs.set('tag', tag);
+      const q = qs.toString();
+      const res = await apiFetch(`/contacts${q ? `?${q}` : ''}`, {}, tenantSlug);
+      if (!res.ok) throw new Error('Failed');
+      const data = (await res.json()) as { contacts: ContactRecord[] };
+      return data.contacts;
+    },
+    () => getDemoContacts()
+  );
+}
+
+export async function fetchContactDetail(
+  id: string,
+  tenantSlug?: string
+): Promise<{ contact: ContactRecord; timeline: EntryRecord[] } | null> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch(`/contacts/${id}`, {}, tenantSlug);
+      if (!res.ok) throw new Error('Not found');
+      return res.json();
+    },
+    () => {
+      const c = getDemoContacts().find((item) => item.id === id);
+      if (!c) return null;
+      const timeline = getDemoEntries().filter(
+        (e) => e.respondent_email?.toLowerCase() === c.email.toLowerCase()
+      );
+      return { contact: c, timeline };
+    }
+  );
+}
+
+export async function createOrUpdateContactRecord(
+  input: { email: string; name?: string; phone?: string; tags?: string[]; notes?: string },
+  existingId?: string,
+  tenantSlug?: string
+): Promise<ContactRecord> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch(
+        existingId ? `/contacts/${existingId}` : '/contacts',
+        { method: existingId ? 'PATCH' : 'POST', body: JSON.stringify(input) },
+        tenantSlug
+      );
+      if (!res.ok) throw new Error('Save failed');
+      const data = (await res.json()) as { contact: ContactRecord };
+      return data.contact;
+    },
+    () => upsertDemoContact(input)
+  );
+}
+
+export async function mergeContactRecords(
+  primaryId: string,
+  duplicateIds: string[],
+  tenantSlug?: string
+): Promise<void> {
+  await tryApi(
+    async () => {
+      const res = await apiFetch(
+        '/contacts/merge',
+        { method: 'POST', body: JSON.stringify({ primaryId, duplicateIds }) },
+        tenantSlug
+      );
+      if (!res.ok) throw new Error('Merge failed');
+    },
+    () => undefined
+  );
+}
+
+export async function importContactRecords(
+  contacts: Array<{ email: string; name?: string; phone?: string }>,
+  tenantSlug?: string
+): Promise<number> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch(
+        '/contacts/import',
+        { method: 'POST', body: JSON.stringify({ contacts }) },
+        tenantSlug
+      );
+      if (!res.ok) throw new Error('Import failed');
+      const data = (await res.json()) as { importedCount: number };
+      return data.importedCount;
+    },
+    () => {
+      contacts.forEach((c) => upsertDemoContact(c));
+      return contacts.length;
+    }
+  );
+}
+
+export async function fetchTemplatesList(
+  category = 'all',
+  tenantSlug?: string
+): Promise<TemplateRecord[]> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch(
+        `/templates?category=${encodeURIComponent(category)}`,
+        {},
+        tenantSlug
+      );
+      if (!res.ok) throw new Error('Failed');
+      const data = (await res.json()) as { templates: TemplateRecord[] };
+      return data.templates;
+    },
+    () =>
+      getDemoTemplates().filter((t) => category === 'all' || t.category === category)
+  );
+}
+
+export async function saveFormAsTemplateRecord(
+  input: { name: string; category: string; formId?: string; schema?: SavedFormRecord['schema'] },
+  tenantSlug?: string
+): Promise<TemplateRecord> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch(
+        '/templates',
+        { method: 'POST', body: JSON.stringify(input) },
+        tenantSlug
+      );
+      if (!res.ok) throw new Error('Failed');
+      const data = (await res.json()) as { template: TemplateRecord };
+      return data.template;
+    },
+    () =>
+      saveDemoTemplate(
+        input.name,
+        input.category,
+        input.schema || getDemoTemplates()[0].schema
+      )
+  );
+}
+
+export async function useTemplateRecord(
+  template: TemplateRecord,
+  tenantSlug?: string,
+  ownerName = 'Owner'
+): Promise<{ formId: string; slug: string }> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch(`/templates/${template.id}/use`, { method: 'POST' }, tenantSlug);
+      if (!res.ok) throw new Error('Failed');
+      return res.json();
+    },
+    () => {
+      const id = `form_${Date.now()}`;
+      const slug = `${template.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${id.slice(-4)}`;
+      upsertDemoForm({
+        id,
+        name: template.name,
+        title: template.name,
+        description: '',
+        hero_bg_url: '',
+        page_bg_url: '',
+        slug,
+        status: 'draft',
+        visibility: 'public',
+        access_config: { mode: 'key' },
+        current_version_id: `ver_${Date.now()}`,
+        version_no: 1,
+        entry_count: 0,
+        owner_name: ownerName,
+        updated_at: new Date().toISOString(),
+        schema: template.schema,
+      });
+      return { formId: id, slug };
+    }
+  );
+}
+
+export async function fetchTeamMembersAndInvites(
+  tenantSlug?: string,
+  currentUser: TenantUser | null = null
+): Promise<{ members: TeamMemberRecord[]; invites: TeamInviteRecord[] }> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch('/team/members', {}, tenantSlug);
+      if (!res.ok) throw new Error('Failed');
+      return res.json();
+    },
+    () => {
+      const state = getDemoTeamState(currentUser);
+      return { members: state.members, invites: state.invites };
+    }
+  );
+}
+
+export async function sendTeamInviteRecord(
+  email: string,
+  tenantSlug?: string
+): Promise<{ invite: TeamInviteRecord; inviteUrl?: string }> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch(
+        '/team/invites',
+        { method: 'POST', body: JSON.stringify({ email }) },
+        tenantSlug
+      );
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error || 'Invite failed');
+      }
+      return res.json();
+    },
+    () => ({ invite: addDemoInvite(email) })
+  );
+}
+
+export async function revokeTeamInviteRecord(id: string, tenantSlug?: string): Promise<void> {
+  await tryApi(
+    async () => {
+      await apiFetch(`/team/invites/${id}`, { method: 'DELETE' }, tenantSlug);
+    },
+    () => {
+      removeDemoInvite(id);
+    }
+  );
+}
+
+export async function resendTeamInviteRecord(id: string, tenantSlug?: string): Promise<void> {
+  await tryApi(
+    async () => {
+      await apiFetch(`/team/invites/${id}/resend`, { method: 'POST' }, tenantSlug);
+    },
+    () => undefined
+  );
+}
+
+export async function removeTeamMemberRecord(id: string, tenantSlug?: string): Promise<void> {
+  await tryApi(
+    async () => {
+      const res = await apiFetch(`/team/members/${id}`, { method: 'DELETE' }, tenantSlug);
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error || 'Failed to remove member');
+      }
+    },
+    () => undefined
+  );
+}
+
+export async function fetchTeamActivityLog(
+  tenantSlug?: string,
+  currentUser: TenantUser | null = null
+): Promise<ActivityLogRecord[]> {
+  return tryApi(
+    async () => {
+      const res = await apiFetch('/team/activity', {}, tenantSlug);
+      if (!res.ok) throw new Error('Failed');
+      const data = (await res.json()) as { activity: ActivityLogRecord[] };
+      return data.activity;
+    },
+    () => getDemoTeamState(currentUser).activity
   );
 }

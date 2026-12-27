@@ -11,7 +11,8 @@
     "start": "node dist/index.js",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:check": "tsx src/db/migrate.ts --check",
-    "mcp:stdio": "tsx src/mcp/stdio.ts"
+    "mcp:stdio": "tsx src/mcp/stdio.ts",
+    "test": "tsx --test src/__tests__/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

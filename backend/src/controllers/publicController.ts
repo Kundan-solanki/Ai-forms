@@ -462,13 +462,36 @@ export async function submitPublicForm(
 
       let contactId: string | null = null;
       if (verifiedEmail) {
+        const phoneNode = form.schema.nodes.find((n) => n.type === 'phone');
+        const phoneKey = phoneNode?.data?.key;
+        const phoneVal =
+          phoneKey && typeof validation.sanitized[phoneKey] === 'string'
+            ? String(validation.sanitized[phoneKey]).trim()
+            : null;
+
+        const nameNode = form.schema.nodes.find(
+          (n) =>
+            n.type === 'short_text' &&
+            String(n.data?.key || n.data?.label || '')
+              .toLowerCase()
+              .includes('name')
+        );
+        const nameKey = nameNode?.data?.key;
+        const nameVal =
+          nameKey && typeof validation.sanitized[nameKey] === 'string'
+            ? String(validation.sanitized[nameKey]).trim()
+            : null;
+
         const contactRes = await client.query<{ id: string }>(
-          `INSERT INTO contacts (tenant_id, email, source_form_id, last_seen_at)
-           VALUES ($1, $2, $3, NOW())
+          `INSERT INTO contacts (tenant_id, email, name, phone, source_form_id, last_seen_at)
+           VALUES ($1, $2, $3, $4, $5, NOW())
            ON CONFLICT (tenant_id, email)
-           DO UPDATE SET last_seen_at = NOW()
+           DO UPDATE SET
+             name = COALESCE(NULLIF($3, ''), contacts.name),
+             phone = COALESCE(NULLIF($4, ''), contacts.phone),
+             last_seen_at = NOW()
            RETURNING id`,
-          [form.tenant_id, verifiedEmail, form.id]
+          [form.tenant_id, verifiedEmail, nameVal, phoneVal, form.id]
         );
         contactId = contactRes.rows[0].id;
       }

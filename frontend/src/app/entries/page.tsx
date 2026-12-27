@@ -18,14 +18,16 @@ import {
   fetchAbandonedDrafts,
   fetchEntriesList,
   fetchFormsList,
+  fetchTeamMembersAndInvites,
   patchEntryRecord,
   runBulkEntryAction,
 } from '@/lib/api';
-import type { DraftRecord, EntryRecord, SavedFormRecord } from '@/types/forms';
+import type { DraftRecord, EntryRecord, SavedFormRecord, TeamMemberRecord } from '@/types/forms';
 
 const crmUpdateSchema = z.object({
   status: z.string().trim().min(1, 'Status is required').max(40),
   tags: z.array(z.string().trim().min(1).max(40)).max(20),
+  assigneeId: z.string().nullable().optional(),
   notes: z.string().max(5000),
 });
 
@@ -85,9 +87,10 @@ function downloadSpreadsheet(entries: EntryRecord[], format: 'csv' | 'xls') {
 function EntriesInner() {
   const searchParams = useSearchParams();
   const initialFormId = searchParams.get('formId') || 'all';
-  const { tenant } = useAuth();
+  const { tenant, user } = useAuth();
 
   const [forms, setForms] = useState<SavedFormRecord[]>([]);
+  const [members, setMembers] = useState<TeamMemberRecord[]>([]);
   const [entries, setEntries] = useState<EntryRecord[]>([]);
   const [drafts, setDrafts] = useState<DraftRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'submissions' | 'drafts'>('submissions');
@@ -100,13 +103,14 @@ function EntriesInner() {
 
   useEffect(() => {
     fetchFormsList(tenant?.slug).then(setForms);
+    fetchTeamMembersAndInvites(tenant?.slug, user).then((res) => setMembers(res.members));
     fetchEntriesList(initialFormId === 'all' ? undefined : initialFormId, tenant?.slug).then(
       setEntries
     );
     fetchAbandonedDrafts(initialFormId === 'all' ? undefined : initialFormId, tenant?.slug).then(
       setDrafts
     );
-  }, [initialFormId, tenant?.slug]);
+  }, [initialFormId, tenant?.slug, user]);
 
   useEffect(() => {
     fetchAbandonedDrafts(selectedFormId === 'all' ? undefined : selectedFormId, tenant?.slug).then(
@@ -133,23 +137,54 @@ function EntriesInner() {
     );
   }
 
-  async function handleSaveCrm(entry: EntryRecord, status: string, tagsText: string, notes: string) {
+  async function handleSaveCrm(
+    entry: EntryRecord,
+    status: string,
+    tagsText: string,
+    assigneeId: string | null,
+    notes: string
+  ) {
     const tags = tagsText
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const parsed = crmUpdateSchema.safeParse({ status, tags, notes });
+    const parsed = crmUpdateSchema.safeParse({ status, tags, assigneeId, notes });
     if (!parsed.success) {
       toast.error(parsed.error.issues[0]?.message || 'Invalid entry update.');
       return;
     }
 
-    await patchEntryRecord(entry.id, parsed.data, tenant?.slug);
-    setEntries((prev) =>
-      prev.map((item) => (item.id === entry.id ? { ...item, ...parsed.data } : item))
+    await patchEntryRecord(
+      entry.id,
+      {
+        status: parsed.data.status,
+        tags: parsed.data.tags,
+        assignee_id: parsed.data.assigneeId ?? null,
+        notes: parsed.data.notes,
+      },
+      tenant?.slug
     );
-    setActiveEntry({ ...entry, ...parsed.data });
+    setEntries((prev) =>
+      prev.map((item) =>
+        item.id === entry.id
+          ? {
+              ...item,
+              status: parsed.data.status,
+              tags: parsed.data.tags,
+              assignee_id: parsed.data.assigneeId ?? null,
+              notes: parsed.data.notes,
+            }
+          : item
+      )
+    );
+    setActiveEntry({
+      ...entry,
+      status: parsed.data.status,
+      tags: parsed.data.tags,
+      assignee_id: parsed.data.assigneeId ?? null,
+      notes: parsed.data.notes,
+    });
     toast.success('Entry CRM details updated.');
   }
 
@@ -430,8 +465,11 @@ function EntriesInner() {
       {activeEntry && (
         <EntryDetailDrawer
           entry={activeEntry}
+          members={members}
           onClose={() => setActiveEntry(null)}
-          onSave={(status, tags, notes) => handleSaveCrm(activeEntry, status, tags, notes)}
+          onSave={(status, tags, assigneeId, notes) =>
+            handleSaveCrm(activeEntry, status, tags, assigneeId, notes)
+          }
         />
       )}
         </>
@@ -442,15 +480,18 @@ function EntriesInner() {
 
 function EntryDetailDrawer({
   entry,
+  members,
   onClose,
   onSave,
 }: {
   entry: EntryRecord;
+  members: TeamMemberRecord[];
   onClose: () => void;
-  onSave: (status: string, tagsText: string, notes: string) => void;
+  onSave: (status: string, tagsText: string, assigneeId: string | null, notes: string) => void;
 }) {
   const [status, setStatus] = useState(entry.status);
   const [tagsText, setTagsText] = useState(entry.tags.join(', '));
+  const [assigneeId, setAssigneeId] = useState<string>(entry.assignee_id || '');
   const [notes, setNotes] = useState(entry.notes || '');
 
   return (
@@ -512,6 +553,22 @@ function EntryDetailDrawer({
           </div>
 
           <div className="space-y-1">
+            <Label className="text-xs">Assignee</Label>
+            <select
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Unassigned</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.email})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
             <Label className="text-xs">Internal Notes</Label>
             <Textarea
               rows={3}
@@ -525,7 +582,7 @@ function EntryDetailDrawer({
           <Button
             type="button"
             className="w-full"
-            onClick={() => onSave(status, tagsText, notes)}
+            onClick={() => onSave(status, tagsText, assigneeId || null, notes)}
           >
             Save CRM Changes
           </Button>

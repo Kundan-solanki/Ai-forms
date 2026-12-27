@@ -539,6 +539,13 @@ function FlowBuilderStudio({
           captchaEnabled: Boolean(formConfig.captchaEnabled),
           captchaProvider: formConfig.captchaProvider || 'turnstile',
           captchaSiteKey: formConfig.captchaSiteKey || '',
+          openAt: formConfig.openAt || null,
+          closeAt: formConfig.closeAt || null,
+          responseLimit: formConfig.responseLimit ?? null,
+          onePerEmail: Boolean(formConfig.onePerEmail),
+          closedMessage: formConfig.closedMessage || '',
+          successMessage: formConfig.successMessage || '',
+          redirectUrl: formConfig.redirectUrl || '',
         },
       },
     };
@@ -1031,6 +1038,13 @@ function FormBuilderInner() {
           captchaEnabled: Boolean(record.schema?.settings?.captchaEnabled),
           captchaProvider: record.schema?.settings?.captchaProvider || 'turnstile',
           captchaSiteKey: record.schema?.settings?.captchaSiteKey || '',
+          openAt: record.schema?.settings?.openAt || null,
+          closeAt: record.schema?.settings?.closeAt || null,
+          responseLimit: record.schema?.settings?.responseLimit ?? null,
+          onePerEmail: Boolean(record.schema?.settings?.onePerEmail),
+          closedMessage: record.schema?.settings?.closedMessage || '',
+          successMessage: record.schema?.settings?.successMessage || '',
+          redirectUrl: record.schema?.settings?.redirectUrl || '',
           autoFillStarter: false,
         });
         setStep('builder');

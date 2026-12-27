@@ -42,3 +42,9 @@ export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
   newPassword: z.string().min(6, 'New password must be at least 6 characters').max(128),
 });
+
+export const acceptInviteSchema = z.object({
+  token: z.string().trim().min(20, 'Invalid invite token'),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(120),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+});

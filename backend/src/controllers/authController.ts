@@ -494,3 +494,132 @@ export async function changePassword(
     next(err);
   }
 }
+
+export async function getInviteInfo(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const rawToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    if (!rawToken) throw new AppError('Invite token is required.', 400);
+
+    const tokenHash = hashToken(rawToken);
+    const { rows } = await query<{
+      email: string;
+      expires_at: Date;
+      accepted_at: Date | null;
+      tenant_name: string;
+      tenant_slug: string;
+    }>(
+      `SELECT i.email, i.expires_at, i.accepted_at, t.name AS tenant_name, t.slug AS tenant_slug
+       FROM invites i
+       JOIN tenants t ON t.id = i.tenant_id
+       WHERE i.token_hash = $1`,
+      [tokenHash]
+    );
+
+    const inv = rows[0];
+    if (!inv || inv.accepted_at || new Date(inv.expires_at).getTime() <= Date.now()) {
+      throw new AppError('Invite link is invalid or expired.', 400);
+    }
+
+    res.json({
+      email: inv.email,
+      tenantName: inv.tenant_name,
+      tenantSlug: inv.tenant_slug,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function acceptInvite(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { token, name, password } = req.body as {
+      token: string;
+      name: string;
+      password: string;
+    };
+    const tokenHash = hashToken(token);
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const joined = await withTransaction(async (client) => {
+      const invRes = await client.query<{
+        id: string;
+        tenant_id: string;
+        email: string;
+        expires_at: Date;
+        accepted_at: Date | null;
+        tenant_name: string;
+        tenant_slug: string;
+      }>(
+        `SELECT i.id, i.tenant_id, i.email, i.expires_at, i.accepted_at,
+                t.name AS tenant_name, t.slug AS tenant_slug
+         FROM invites i
+         JOIN tenants t ON t.id = i.tenant_id
+         WHERE i.token_hash = $1`,
+        [tokenHash]
+      );
+
+      const inv = invRes.rows[0];
+      if (!inv || inv.accepted_at || new Date(inv.expires_at).getTime() <= Date.now()) {
+        throw new AppError('Invite link is invalid or expired.', 400);
+      }
+
+      const existing = await client.query(
+        `SELECT id FROM users WHERE tenant_id = $1 AND email = $2`,
+        [inv.tenant_id, inv.email]
+      );
+      if (existing.rows.length > 0) {
+        throw new AppError('You are already a member of this workspace.', 409);
+      }
+
+      const userRes = await client.query<{
+        id: string;
+        tenant_id: string;
+        name: string;
+        email: string;
+      }>(
+        `INSERT INTO users (tenant_id, email, password_hash, name, email_verified_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         RETURNING id, tenant_id, name, email`,
+        [inv.tenant_id, inv.email, passwordHash, name]
+      );
+      const user = userRes.rows[0];
+
+      await client.query(`UPDATE invites SET accepted_at = NOW() WHERE id = $1`, [inv.id]);
+      await client.query(
+        `INSERT INTO activity_log (tenant_id, user_id, action, entity, entity_id)
+         VALUES ($1, $2, 'team.invite_accepted', 'user', $2)`,
+        [inv.tenant_id, user.id]
+      );
+
+      return {
+        user,
+        tenant: { id: inv.tenant_id, name: inv.tenant_name, slug: inv.tenant_slug },
+      };
+    });
+
+    const { rawToken } = await createRefreshSession(joined.user.id, joined.tenant.id);
+    setRefreshCookie(res, rawToken);
+    const accessToken = signAccessToken({
+      userId: joined.user.id,
+      tenantId: joined.tenant.id,
+      tenantSlug: joined.tenant.slug,
+      email: joined.user.email,
+    });
+
+    res.status(201).json({
+      accessToken,
+      user: { ...joined.user, emailVerified: true },
+      tenant: joined.tenant,
+    });
+  } catch (err) {
+    next(err);
+  }
+}

@@ -1,5 +1,7 @@
 import type {
+  ActivityLogRecord,
   ApiKeyRecord,
+  ContactRecord,
   DraftRecord,
   EntryRecord,
   FormAnalyticsReport,
@@ -7,6 +9,9 @@ import type {
   FormField,
   FormVersionRecord,
   SavedFormRecord,
+  TeamInviteRecord,
+  TeamMemberRecord,
+  TemplateRecord,
   Tenant,
   TenantUser,
   WebhookRecord,
@@ -19,6 +24,9 @@ const WEBHOOKS_KEY = 'ai_forms_demo_webhooks_v1';
 const CONNECTORS_KEY = 'ai_forms_demo_connectors_v1';
 const EVENTS_KEY = 'ai_forms_demo_events_v1';
 const VERSIONS_KEY = 'ai_forms_demo_versions_v1';
+const CONTACTS_KEY = 'ai_forms_demo_contacts_v1';
+const TEMPLATES_KEY = 'ai_forms_demo_templates_v1';
+const TEAM_INVITES_KEY = 'ai_forms_demo_invites_v1';
 
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -388,4 +396,200 @@ export function getDemoAbandonedDrafts(formId?: string): DraftRecord[] {
     }
   }
   return drafts;
+}
+
+export function getDemoContacts(): ContactRecord[] {
+  const stored = readJson<ContactRecord[]>(CONTACTS_KEY, []);
+  const byEmail = new Map<string, ContactRecord>(stored.map((c) => [c.email.toLowerCase(), c]));
+  const entries = getDemoEntries();
+
+  for (const e of entries) {
+    if (!e.respondent_email) continue;
+    const email = e.respondent_email.toLowerCase();
+    const existing = byEmail.get(email);
+    if (existing) {
+      existing.entry_count = (existing.entry_count || 0) + 1;
+      existing.last_seen_at =
+        e.submitted_at > existing.last_seen_at ? e.submitted_at : existing.last_seen_at;
+    } else {
+      byEmail.set(email, {
+        id: `cnt_${email.replace(/[^a-z0-9]/g, '_')}`,
+        email,
+        name: null,
+        phone: null,
+        tags: [],
+        notes: '',
+        source_form_id: e.form_id,
+        source_form_name: e.form_name,
+        first_seen_at: e.submitted_at,
+        last_seen_at: e.submitted_at,
+        entry_count: 1,
+      });
+    }
+  }
+
+  return Array.from(byEmail.values()).sort(
+    (a, b) => new Date(b.last_seen_at).getTime() - new Date(a.last_seen_at).getTime()
+  );
+}
+
+export function upsertDemoContact(input: {
+  email: string;
+  name?: string;
+  phone?: string;
+  tags?: string[];
+  notes?: string;
+}): ContactRecord {
+  const stored = readJson<ContactRecord[]>(CONTACTS_KEY, []);
+  const email = input.email.trim().toLowerCase();
+  const idx = stored.findIndex((c) => c.email.toLowerCase() === email);
+  const now = new Date().toISOString();
+
+  const next: ContactRecord =
+    idx >= 0
+      ? {
+          ...stored[idx],
+          name: input.name ?? stored[idx].name,
+          phone: input.phone ?? stored[idx].phone,
+          tags: input.tags ?? stored[idx].tags,
+          notes: input.notes ?? stored[idx].notes,
+          last_seen_at: now,
+        }
+      : {
+          id: `cnt_${Date.now()}`,
+          email,
+          name: input.name || null,
+          phone: input.phone || null,
+          tags: input.tags || [],
+          notes: input.notes || '',
+          first_seen_at: now,
+          last_seen_at: now,
+          entry_count: 0,
+        };
+
+  const list = idx >= 0 ? stored.map((c, i) => (i === idx ? next : c)) : [next, ...stored];
+  writeJson(CONTACTS_KEY, list);
+  return next;
+}
+
+export function getDemoTemplates(): TemplateRecord[] {
+  const custom = readJson<TemplateRecord[]>(TEMPLATES_KEY, []);
+  const builtins: TemplateRecord[] = [
+    {
+      id: 'tpl_builtin_feedback',
+      tenant_id: null,
+      name: 'Customer Feedback',
+      category: 'feedback',
+      is_builtin: true,
+      created_at: '2026-01-01T00:00:00.000Z',
+      schema: {
+        schemaVersion: 1,
+        nodes: [
+          { id: 'hero-node', type: 'heroNode', position: { x: 240, y: 40 }, data: { title: 'Customer Feedback', description: 'Tell us how we did.' } },
+          { id: 'n_name', type: 'short_text', position: { x: 240, y: 200 }, data: { key: 'name', label: 'Your Name', required: false, options: [] } },
+          { id: 'n_email', type: 'email', position: { x: 240, y: 340 }, data: { key: 'email', label: 'Email Address', required: false, options: [] } },
+          { id: 'n_rating', type: 'rating', position: { x: 240, y: 480 }, data: { key: 'satisfaction', label: 'Overall Rating', required: true, options: [], validation: { min: 1, max: 5 } } },
+          { id: 'end-node', type: 'endNode', position: { x: 240, y: 620 }, data: { submitLabel: 'Send Feedback' } },
+        ],
+        edges: [
+          { id: 'e1', source: 'hero-node', target: 'n_name', condition: null },
+          { id: 'e2', source: 'n_name', target: 'n_email', condition: null },
+          { id: 'e3', source: 'n_email', target: 'n_rating', condition: null },
+          { id: 'e4', source: 'n_rating', target: 'end-node', condition: null },
+        ],
+        pages: [],
+        settings: { submitLabel: 'Send Feedback', showProgress: false },
+      },
+    },
+    {
+      id: 'tpl_builtin_lead',
+      tenant_id: null,
+      name: 'B2B Lead Capture',
+      category: 'lead_capture',
+      is_builtin: true,
+      created_at: '2026-01-01T00:00:00.000Z',
+      schema: {
+        schemaVersion: 1,
+        nodes: [
+          { id: 'hero-node', type: 'heroNode', position: { x: 240, y: 40 }, data: { title: 'Request a Demo', description: 'Share your details and our team will reach out.' } },
+          { id: 'n_full_name', type: 'short_text', position: { x: 240, y: 200 }, data: { key: 'full_name', label: 'Full Name', required: true, options: [] } },
+          { id: 'n_email', type: 'email', position: { x: 240, y: 340 }, data: { key: 'work_email', label: 'Work Email', required: true, options: [] } },
+          { id: 'n_size', type: 'dropdown', position: { x: 240, y: 480 }, data: { key: 'company_size', label: 'Team Size', required: true, options: ['1-10', '11-50', '51-200', '200+'] } },
+          { id: 'end-node', type: 'endNode', position: { x: 240, y: 620 }, data: { submitLabel: 'Book Demo' } },
+        ],
+        edges: [
+          { id: 'e1', source: 'hero-node', target: 'n_full_name', condition: null },
+          { id: 'e2', source: 'n_full_name', target: 'n_email', condition: null },
+          { id: 'e3', source: 'n_email', target: 'n_size', condition: null },
+          { id: 'e4', source: 'n_size', target: 'end-node', condition: null },
+        ],
+        pages: [],
+        settings: { submitLabel: 'Book Demo', showProgress: false },
+      },
+    },
+  ];
+  return [...custom, ...builtins];
+}
+
+export function saveDemoTemplate(name: string, category: string, schema: SavedFormRecord['schema']): TemplateRecord {
+  const custom = readJson<TemplateRecord[]>(TEMPLATES_KEY, []);
+  const tpl: TemplateRecord = {
+    id: `tpl_${Date.now()}`,
+    tenant_id: 'demo',
+    name,
+    category,
+    is_builtin: false,
+    schema,
+    created_at: new Date().toISOString(),
+  };
+  writeJson(TEMPLATES_KEY, [tpl, ...custom]);
+  return tpl;
+}
+
+export function getDemoTeamState(user: TenantUser | null): {
+  members: TeamMemberRecord[];
+  invites: TeamInviteRecord[];
+  activity: ActivityLogRecord[];
+} {
+  const invites = readJson<TeamInviteRecord[]>(TEAM_INVITES_KEY, []);
+  const members: TeamMemberRecord[] = user
+    ? [
+        {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          status: 'active',
+          email_verified_at: new Date().toISOString(),
+          created_at: new Date().toISOString(),
+        },
+      ]
+    : [];
+  const activity: ActivityLogRecord[] = getDemoForms().slice(0, 8).map((f) => ({
+    id: `act_${f.id}`,
+    action: f.status === 'published' ? 'form.published' : 'form.saved',
+    entity: 'form',
+    entity_id: f.id,
+    meta: { name: f.name },
+    ts: f.updated_at,
+    actor_name: user?.name || 'Owner',
+  }));
+  return { members, invites, activity };
+}
+
+export function addDemoInvite(email: string): TeamInviteRecord {
+  const invites = readJson<TeamInviteRecord[]>(TEAM_INVITES_KEY, []);
+  const inv: TeamInviteRecord = {
+    id: `inv_${Date.now()}`,
+    email,
+    expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
+    accepted_at: null,
+    created_at: new Date().toISOString(),
+  };
+  writeJson(TEAM_INVITES_KEY, [inv, ...invites]);
+  return inv;
+}
+
+export function removeDemoInvite(id: string): void {
+  const invites = readJson<TeamInviteRecord[]>(TEAM_INVITES_KEY, []);
+  writeJson(TEAM_INVITES_KEY, invites.filter((i) => i.id !== id));
 }

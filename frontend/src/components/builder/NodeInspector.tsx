@@ -573,6 +573,93 @@ export default function NodeInspector({
                 </div>
               )}
             </div>
+
+            <div className="space-y-3 rounded-md border bg-muted/30 p-3">
+              <p className="text-xs font-semibold">Schedule, Limits &amp; Post-Submit</p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Open Date</Label>
+                  <Input
+                    type="date"
+                    value={formConfig.openAt ? String(formConfig.openAt).slice(0, 10) : ''}
+                    onChange={(e) =>
+                      onUpdateConfig({ openAt: e.target.value ? `${e.target.value}T00:00:00Z` : null })
+                    }
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Close Date</Label>
+                  <Input
+                    type="date"
+                    value={formConfig.closeAt ? String(formConfig.closeAt).slice(0, 10) : ''}
+                    onChange={(e) =>
+                      onUpdateConfig({ closeAt: e.target.value ? `${e.target.value}T23:59:59Z` : null })
+                    }
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">Response Limit (optional)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={formConfig.responseLimit ?? ''}
+                  onChange={(e) =>
+                    onUpdateConfig({
+                      responseLimit: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  placeholder="Unlimited"
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="flex items-center justify-between">
+                <Label htmlFor="onePerEmailSwitch" className="text-xs font-normal">
+                  One response per email
+                </Label>
+                <Switch
+                  id="onePerEmailSwitch"
+                  checked={Boolean(formConfig.onePerEmail)}
+                  onCheckedChange={(checked) => onUpdateConfig({ onePerEmail: checked })}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">Closed Form Message</Label>
+                <Input
+                  value={formConfig.closedMessage || ''}
+                  onChange={(e) => onUpdateConfig({ closedMessage: e.target.value })}
+                  placeholder="This form is currently closed."
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">Success Message</Label>
+                <Input
+                  value={formConfig.successMessage || ''}
+                  onChange={(e) => onUpdateConfig({ successMessage: e.target.value })}
+                  placeholder="Thank you! Your response has been recorded."
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] text-muted-foreground">Redirect URL after submit</Label>
+                <Input
+                  type="url"
+                  value={formConfig.redirectUrl || ''}
+                  onChange={(e) => onUpdateConfig({ redirectUrl: e.target.value })}
+                  placeholder="https://yoursite.com/thank-you"
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
           </>
         )}
 

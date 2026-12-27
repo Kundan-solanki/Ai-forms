@@ -84,6 +84,13 @@ export interface FormConfig {
   captchaEnabled?: boolean;
   captchaProvider?: 'turnstile' | 'recaptcha';
   captchaSiteKey?: string;
+  openAt?: string | null;
+  closeAt?: string | null;
+  responseLimit?: number | null;
+  onePerEmail?: boolean;
+  closedMessage?: string;
+  successMessage?: string;
+  redirectUrl?: string;
 }
 
 export interface FormAccessConfig {
@@ -131,8 +138,66 @@ export interface SavedFormRecord {
       captchaEnabled?: boolean;
       captchaProvider?: 'turnstile' | 'recaptcha';
       captchaSiteKey?: string;
+      openAt?: string | null;
+      closeAt?: string | null;
+      responseLimit?: number | null;
+      onePerEmail?: boolean;
+      closedMessage?: string;
+      successMessage?: string;
+      redirectUrl?: string;
     };
   };
+}
+
+export interface ContactRecord {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  tags: string[];
+  notes: string;
+  source_form_id?: string | null;
+  source_form_name?: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  entry_count?: number;
+}
+
+export interface TemplateRecord {
+  id: string;
+  tenant_id: string | null;
+  name: string;
+  category: string;
+  is_builtin?: boolean;
+  schema: SavedFormRecord['schema'];
+  created_at: string;
+}
+
+export interface TeamMemberRecord {
+  id: string;
+  name: string;
+  email: string;
+  status: string;
+  email_verified_at: string | null;
+  created_at: string;
+}
+
+export interface TeamInviteRecord {
+  id: string;
+  email: string;
+  expires_at: string;
+  accepted_at: string | null;
+  created_at: string;
+}
+
+export interface ActivityLogRecord {
+  id: string;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  meta: Record<string, unknown>;
+  ts: string;
+  actor_name: string;
 }
 
 export interface WebhookRecord {

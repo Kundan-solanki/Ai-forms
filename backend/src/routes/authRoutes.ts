@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import {
+  acceptInvite,
   changePassword,
   forgotPassword,
+  getInviteInfo,
   getMe,
   login,
   logout,
@@ -16,6 +18,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { authRateLimiter } from '../middleware/rateLimit.js';
 import { validateRequest } from '../middleware/validate.js';
 import {
+  acceptInviteSchema,
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
@@ -34,6 +37,8 @@ router.post('/revoke-all', requireAuth, revokeAll);
 router.post('/forgot', authRateLimiter, validateRequest({ body: forgotPasswordSchema }), forgotPassword);
 router.post('/reset', authRateLimiter, validateRequest({ body: resetPasswordSchema }), resetPassword);
 router.post('/verify', validateRequest({ body: verifyEmailSchema }), verifyEmail);
+router.get('/invite-info', getInviteInfo);
+router.post('/accept-invite', authRateLimiter, validateRequest({ body: acceptInviteSchema }), acceptInvite);
 router.post('/resend-verification', requireAuth, resendVerification);
 router.post('/change-password', requireAuth, validateRequest({ body: changePasswordSchema }), changePassword);
 router.get('/me', requireAuth, getMe);
