@@ -148,9 +148,10 @@ export default function TeamPage() {
               {members.map((m) => (
                 <div key={m.id} className="flex items-center justify-between py-2.5 first:pt-0 last:pb-0 text-xs">
                   <div>
-                    <p className="font-medium">
-                      {m.name} {m.id === user?.id && <Badge variant="secondary" className="ml-1 text-[10px]">You</Badge>}
-                    </p>
+                    <div className="flex items-center gap-1.5 font-medium">
+                      <span>{m.name}</span>
+                      {m.id === user?.id && <Badge variant="secondary" className="text-[10px]">You</Badge>}
+                    </div>
                     <p className="text-muted-foreground">{m.email}</p>
                   </div>
                   {m.id !== user?.id && (

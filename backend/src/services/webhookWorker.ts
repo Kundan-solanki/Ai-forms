@@ -99,6 +99,12 @@ export async function enqueueSubmissionJobs(params: {
       [tenantId, JSON.stringify(payload)]
     );
   }
+
+  if (hooksRes.rows.length > 0 || slackUrl || sheetsUrl) {
+    setTimeout(() => {
+      processPendingJobs().catch(() => {});
+    }, 100);
+  }
 }
 
 async function deliverWebhookJob(payload: WebhookJobPayload, attemptNumber: number): Promise<void> {
@@ -203,6 +209,12 @@ export async function processPendingJobs(): Promise<void> {
     return;
   }
 
+  const onClientError = (err: Error) => {
+    console.warn('[Worker client warning]', err.message);
+  };
+  client.on('error', onClientError);
+  let socketFailed = false;
+
   try {
     await client.query('BEGIN');
     const jobsRes = await client.query<{
@@ -266,10 +278,12 @@ export async function processPendingJobs(): Promise<void> {
       }
     }
   } catch (err) {
+    socketFailed = true;
     await client.query('ROLLBACK').catch(() => {});
     console.warn('[Worker warning]', err instanceof Error ? err.message : err);
   } finally {
-    client.release();
+    client.off('error', onClientError);
+    client.release(socketFailed);
     workerRunning = false;
   }
 }
@@ -277,7 +291,7 @@ export async function processPendingJobs(): Promise<void> {
 export function startBackgroundWorker(): NodeJS.Timeout {
   const timer = setInterval(() => {
     processPendingJobs().catch(() => {});
-  }, 10_000);
+  }, 30_000);
   timer.unref();
   return timer;
 }

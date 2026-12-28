@@ -3,10 +3,19 @@ import { env } from './env.js';
 
 export const pool = new Pool({
   connectionString: env.DATABASE_URL || undefined,
+  max: 10,
+  idleTimeoutMillis: 15_000,
+  connectionTimeoutMillis: 10_000,
+  keepAlive: true,
   ssl:
     env.NODE_ENV === 'production'
       ? { rejectUnauthorized: false }
       : undefined,
+});
+
+// Prevent unhandled 'error' events on idle pg clients (e.g. Neon scale-to-zero or Wi-Fi blips)
+pool.on('error', (err) => {
+  console.warn('[Postgres Pool warning]', err.message);
 });
 
 export function isDbConfigured(): boolean {
@@ -36,16 +45,23 @@ export async function withTransaction<T>(
     throw new Error('DATABASE_URL is not configured in backend/.env');
   }
   const client = await pool.connect();
+  const onClientError = (err: Error) => {
+    console.warn('[Postgres Client warning]', err.message);
+  };
+  client.on('error', onClientError);
+  let txError = false;
   try {
     await client.query('BEGIN');
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK');
+    txError = true;
+    await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
-    client.release();
+    client.off('error', onClientError);
+    client.release(txError);
   }
 }
 
